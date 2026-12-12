@@ -3,20 +3,17 @@
 @author: Serena Grazia De Benedictis, Grazia Gargano, Gaetano Settembre
 """
 
-# If you use Spyder as IDE, uncomment the following lines
-# import os
-# os.getcwd()
-# os.chdir(r'C:\Users\.....\Project_MRI') # Specify the project absolute path
-
+import os
 import numpy as np
 from utils import import_data, data_to_negative, import_data_without_preprocessing, display_image_grid
 from utilsTDA import  extractROI, image_with_ROI
 
 labels = ['glioma', 'meningioma', 'notumor', 'pituitary']
 
-# Set Training and Test set path
-path_train = 'Dataset/Training'
-path_test = 'Dataset/Testing'
+# Set Training and Test set path (relative to the repository, independent of the working directory)
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'Dataset')
+path_train = os.path.join(DATA_DIR, 'Training')
+path_test = os.path.join(DATA_DIR, 'Testing')
 
 # Import Training and Test Set
 x_train, y_train = import_data(path_train, labels, 250)

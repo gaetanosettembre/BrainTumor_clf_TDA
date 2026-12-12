@@ -4,28 +4,36 @@
 @author: Serena Grazia De Benedictis, Grazia Gargano, Gaetano Settembre
 """
 
+import os
+import time
 import numpy as np
-from sklearn.ensemble import RandomForestClassifier, ExtraTreesClassifier, AdaBoostClassifier, GradientBoostingClassifier
+from sklearn.ensemble import RandomForestClassifier, ExtraTreesClassifier, AdaBoostClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from xgboost import XGBClassifier
-from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
 
 from utils import import_data, data_to_negative, display_image_grid
-from utils import plot_confusion_matrix, fit_predict_classifier, evaluate_classifier
-from utils import compute_tucker_decomposition
-from utils import plot_rank_size
+from utils import compute_tucker_decomposition, project_on_spatial_factors
+from utilsTDA import tda_and_mask
 
-#from sklearn.svm import SVC
-from sklearn.metrics import confusion_matrix, f1_score, accuracy_score, precision_score, recall_score
+from sklearn.metrics import f1_score, accuracy_score, precision_score, recall_score
 import tensorly as tl
-import time
 
 labels = ['glioma', 'meningioma', 'notumor', 'pituitary']
 
-# Set Training and Test set path
-path_train = 'Dataset/Training'
-path_test = 'Dataset/Testing'
+# Set Training and Test set path (relative to the repository, independent of the working directory)
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'Dataset')
+path_train = os.path.join(DATA_DIR, 'Training')
+path_test = os.path.join(DATA_DIR, 'Testing')
+
+# Topological ROI extraction parameters (set USE_TDA = False to run the pipeline on raw images)
+USE_TDA = True
+TDA_WINDOW_SIZE = 10
+TDA_BORDER_WIDTH = 70
+TDA_PARAM_MASK = 0.5
+
+# Number of repeated runs (one seed per run) used to average the performances
+N_RUNS = 5
 
 # Import Training and Test Set
 x_train, y_train = import_data(path_train, labels, 250)
@@ -39,8 +47,12 @@ x_test = data_to_negative(x_test)
 x_train = np.array(x_train) / 255.0  # normalize Images into range 0 to 1.
 x_test = np.array(x_test) / 255.0
 
+# Topological ROI extraction: weight each image with its topological mask
+if USE_TDA:
+    x_train = np.array(tda_and_mask(x_train, TDA_WINDOW_SIZE, TDA_BORDER_WIDTH, TDA_PARAM_MASK))
+    x_test = np.array(tda_and_mask(x_test, TDA_WINDOW_SIZE, TDA_BORDER_WIDTH, TDA_PARAM_MASK))
+
 # Show some images in Training Dataset
-images = [x_train[i] for i in range(36)]
 images_to_display = [x_train[i] for i in range(36)]
 display_image_grid(images_to_display, grid_size=(6, 6), figsize=(10, 10), cmap="gray", title="Image Grid of data")
 
@@ -59,6 +71,13 @@ model_constructors = {
     "XGBoost": XGBClassifier,
     "AdaBoost": AdaBoostClassifier
 }
+
+
+def build_model(model_constructor, seed):
+    # Fix the seed of stochastic models so that every run is reproducible
+    if "random_state" in model_constructor().get_params():
+        return model_constructor(random_state=seed)
+    return model_constructor()
 
 
 # # Inizializza un dizionario per salvare i risultati di tutte le iterazioni
@@ -120,8 +139,8 @@ for name, model_constructor in model_constructors.items():
     scores = {metric_name: [] for metric_name in metrics}
     train_times = []
 
-    for _ in range(5):  # Esegui 5 volte per avere una media delle prestazioni
-        model = model_constructor()    
+    for seed in range(N_RUNS):  # Repeat the runs (one seed per run) to average the performances
+        model = build_model(model_constructor, seed)
         start_time = time.time()
         model.fit(X_train, y_train)
         training_time = time.time() - start_time
@@ -163,15 +182,11 @@ x_test_fold = tl.fold(X_test, mode=2, shape=(250, 250, x_test.shape[0]))
 rank_decomposition = (30, 30, 300)
 core, U0, U1, U2 = compute_tucker_decomposition(rank_decomposition, x_train_fold)
 
-# Projected core tensor on images basis
-pU2 = core@U2.T
-core_p = tl.unfold(pU2, mode=2)
-
-# Build test features using first two decomposition basis
-step1 = tl.tenalg.mode_dot(x_test_fold, np.linalg.pinv(U0), mode=0)
-step2 = tl.tenalg.mode_dot(step1, np.linalg.pinv(U1), mode=1)
-x_test_reprojected = step2
-x_test_unfolded = tl.unfold(x_test_reprojected, mode=2)
+# Build training and test features with the same projection on the first two decomposition bases
+# (U2 spans only the training samples, so it must not be used to build the training features,
+# otherwise training and test features would come from different transformations)
+x_train_unfolded = project_on_spatial_factors(x_train_fold, U0, U1)
+x_test_unfolded = project_on_spatial_factors(x_test_fold, U0, U1)
 
 # Addestra e valuta i modelli
 for name, model_constructor in model_constructors.items():
@@ -180,10 +195,10 @@ for name, model_constructor in model_constructors.items():
     scores = {metric_name: [] for metric_name in metrics}
     train_times = []
 
-    for _ in range(5):  # Esegui 5 volte per avere una media delle prestazioni
-        model = model_constructor()    
+    for seed in range(N_RUNS):  # Repeat the runs (one seed per run) to average the performances
+        model = build_model(model_constructor, seed)
         start_time = time.time()
-        model.fit(core_p, y_train)
+        model.fit(x_train_unfolded, y_train)
         training_time = time.time() - start_time
         y_pred = model.predict(x_test_unfolded)
         

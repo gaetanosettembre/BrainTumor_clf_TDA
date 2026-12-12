@@ -4,17 +4,12 @@
 """
 
 import time
-import numpy as np
 import numpy as np # handling arrays and general math
 from scipy import sparse # working with sparse matrices
 from ripser import lower_star_img # computing topological persistence of images
 from scipy.sparse.csgraph import connected_components # compute connected components from sparse adjacency matrix
-import cv2 # image processing library
-#import random # setting seeds
 from scipy import ndimage # image smoothening
-#import PIL # imaging library
-from scipy.ndimage.morphology import distance_transform_edt # compute closest background pixel
-from skimage.measure import find_contours # find iso-valued contours in an image
+from scipy.ndimage import distance_transform_edt # compute closest background pixel
 
 
 def img_to_sparseDM(img):
@@ -102,7 +97,8 @@ def smoothen(img, window_size):
 
 
 def add_border(img, border_width):
-    
+
+    img = img.copy() # do not modify the caller's image in place
     border_value = np.min(img) - 1 # make sure the pixels near the border reach te minimal value
     
     img[0:border_width,:] = border_value
@@ -140,6 +136,9 @@ def lifetimes_from_dgm(dgm, tau=False):
         dgm_for_tau = np.delete(dgm_lifetimes.copy(), np.where(dgm_lifetimes[:,1] == np.inf)[0], axis=0)
         sorted_points = dgm_for_tau[:,1]
         sorted_points[::-1].sort()
+        if len(sorted_points) < 2:
+            # Not enough finite points to find a gap: no component is selected
+            return dgm_lifetimes, np.inf
         dist_to_next = np.delete(sorted_points, len(sorted_points) - 1) - np.delete(sorted_points, 0)
         most_distant_to_next = np.argmax(dist_to_next)
         tau = (sorted_points[most_distant_to_next] + sorted_points[most_distant_to_next + 1]) / 2
@@ -243,16 +242,13 @@ def tda_and_mask(x_data, window_size, border_width, param_mask):
     print("Time for Topological Image Processing: " + time.strftime("%H:%M:%S", time.gmtime(elapsed_time)))
     return x_data_tda
 
-def extractROI(x_train, window_size=10, border_width=70):
+def extractROI(x_data, window_size=10, border_width=70):
     cc = []
     for i in range(len(x_data)):
         image = x_data[i]
 
         TIP_img = topological_process_img(image, window_size=window_size, border_width=border_width)
-        img_components = TIP_img["components"]
-        img_processed = TIP_img["processed"]
-
-        cc.append(img_components)
+        cc.append(TIP_img["components"])
     return cc
 
 def image_with_ROI(x_data_wp,cc,param_mask):

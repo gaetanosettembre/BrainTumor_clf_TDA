@@ -10,7 +10,20 @@ from tqdm import tqdm
 import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.metrics import accuracy_score, f1_score, classification_report, ConfusionMatrixDisplay
+import tensorly as tl
 from tensorly.decomposition import tucker
+
+
+def _read_label_images(label_path):
+    """
+    Yield the grayscale images of a class folder in a deterministic (sorted) order,
+    skipping files that are not readable images (e.g. .DS_Store).
+    """
+    for file in tqdm(sorted(os.listdir(label_path))):
+        image = cv2.imread(os.path.join(label_path, file), cv2.IMREAD_GRAYSCALE)
+        if image is None:
+            continue
+        yield image
 
 
 def import_data(dataset_path, labels, image_size):
@@ -20,8 +33,7 @@ def import_data(dataset_path, labels, image_size):
     for label in labels:
         label_path = os.path.join(dataset_path, label)
 
-        for file in tqdm(os.listdir(label_path)):
-            image = cv2.imread(os.path.join(label_path, file), cv2.IMREAD_GRAYSCALE)
+        for image in _read_label_images(label_path):
             image = cv2.GaussianBlur(image, (5, 5), 0)
             image = cv2.convertScaleAbs(image, alpha=1.5, beta=80)
             image = cv2.resize(image, (image_size, image_size))
@@ -38,8 +50,7 @@ def import_data_without_preprocessing(dataset_path, labels, image_size):
     for label in labels:
         label_path = os.path.join(dataset_path, label)
 
-        for file in tqdm(os.listdir(label_path)):
-            image = cv2.imread(os.path.join(label_path, file), cv2.IMREAD_GRAYSCALE)
+        for image in _read_label_images(label_path):
             image = cv2.resize(image, (image_size, image_size))
 
             x_data.append(image)
@@ -105,6 +116,17 @@ def compute_tucker_decomposition(rank, x_data):
     elapsed_time = time.time() - start_time
     print("Time Tucker decomp.: " + time.strftime("%H:%M:%S", time.gmtime(elapsed_time)))
     return core, factors[0], factors[1], factors[2]
+
+
+def project_on_spatial_factors(x_fold, U0, U1):
+    """
+    Project a (rows, cols, n_samples) image tensor on the first two Tucker factors
+    and return the features in matrix form (n_samples, rank0 * rank1).
+    The same projection must be used for training and test samples.
+    """
+    step1 = tl.tenalg.mode_dot(x_fold, np.linalg.pinv(U0), mode=0)
+    step2 = tl.tenalg.mode_dot(step1, np.linalg.pinv(U1), mode=1)
+    return tl.unfold(step2, mode=2)
 
 
 def plot_rank_size(model, f1_list, accuracy_list):

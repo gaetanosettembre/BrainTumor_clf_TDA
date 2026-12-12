@@ -53,6 +53,11 @@ Create python env and install all needed dependencies:
 
     pip install -r requirements.txt
 
+Run the scripts from any folder (dataset paths are resolved relative to the repository):
+
+    python src/workflow_ML.py    # topological ROI extraction + Tucker decomposition + classification
+    python src/Extract_ROIs.py   # ROI extraction and visualization
+
 ## Data
 
 The dataset used is available [here](https://www.kaggle.com/datasets/masoudnickparvar/brain-tumor-mri-dataset) (from Kaggle.com).
